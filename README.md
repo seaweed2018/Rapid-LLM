@@ -69,8 +69,8 @@ Put all your settings in the model config. The hardware configs are shared: do n
 | `course_project/H100_SXM5_80GB.yaml` | one H100 SXM5 80 GB |
 | `waferscale_20v100_80hbm.yaml` | 20 V100-class GPUs in one node, tensor parallel |
 
-The Gemma file is refused until Project 2 is done; delete its `window:` block to run it as a dense
-model. Units: in the YAML files `GB` means 2^30 bytes (as a bandwidth, 2^30 bytes per second);
+This fork supports the Gemma sliding-window configuration for single-GPU inference.
+Remove its `window:` block to run the dense comparison. Units: in the YAML files `GB` means 2^30 bytes (as a bandwidth, 2^30 bytes per second);
 latencies are in seconds.
 
 ## Changing the inputs

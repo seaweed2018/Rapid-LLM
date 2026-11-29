@@ -34,7 +34,7 @@ Validation: `python -m pytest -q`. Added checks enumerate a causal mask independ
 of the tile-count implementation, verify the Gemma pattern and saturation samples,
 and check real per-layer memory estimates against analytical byte counts.
 
-Remaining submission work: final presentation assembly and a fresh-clone reproduction check.
+Remaining submission work: final presentation assembly and uploading the latest commits to the fork.
 
 ## Reproduction
 
@@ -141,3 +141,23 @@ work. These statements refer to attention costs, not the entire model.
 Checked-in CSV and PNG/PDF snapshots live in `results/project2/`; reproduction writes
 new outputs to `output/project2_required/`. Raw logs, local absolute paths, and the
 Python environment are not included in the checked-in snapshots.
+
+
+## Fresh-clone verification
+
+Verified from a new local clone of commit `9e2d917`, using a new Python 3.12 virtual
+environment and only the documented dependency installation. No generated output
+or result cache was copied from the development checkout.
+
+- `python -m pytest -q`: 60 passed, 2 skipped.
+- `python reproduce.py`: completed all 25 simulator runs (12 required/capacity runs
+  and 13 case-study runs), then generated all three figures in PNG and PDF.
+- All reported numerical values in the required, maximum-batch, and case-study
+  tables matched the saved snapshot within relative/absolute tolerance 1e-12.
+- All three regenerated PNG figures matched the saved figures pixel-for-pixel.
+
+Source hashes differ from older snapshots because the runner and plot code evolved;
+model results were compared independently of those provenance fields. PDF files
+were generated successfully; PDF byte identity is not expected because metadata
+can include creation timestamps. This verification used a fresh local clone of the
+committed project, not a remote download of unpublished changes.
