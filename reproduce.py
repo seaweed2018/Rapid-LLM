@@ -113,7 +113,7 @@ def required_and_capacity(variant, output_tokens, args, source_hash):
 
 def write_csv(path, rows):
     with path.open('w', newline='') as f:
-        writer = csv.DictWriter(f, fieldnames=list(rows[0]))
+        writer = csv.DictWriter(f, fieldnames=list(rows[0]), lineterminator="\n")
         writer.writeheader()
         writer.writerows(rows)
 
