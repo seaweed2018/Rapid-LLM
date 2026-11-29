@@ -34,10 +34,9 @@ Validation: `python -m pytest -q`. Added checks enumerate a causal mask independ
 of the tile-count implementation, verify the Gemma pattern and saturation samples,
 and check real per-layer memory estimates against analytical byte counts.
 
-Remaining submission work: additional case studies, presentation plots, extending
-the reproduction script to include those studies, and a fresh-clone reproduction check.
+Remaining submission work: final presentation assembly and a fresh-clone reproduction check.
 
-## Required-evaluation reproduction
+## Reproduction
 
 After the setup in README.md, run:
 
@@ -47,7 +46,8 @@ python reproduce.py
 
 This runs both required output lengths (128 and 256), dense versus sliding-window,
 at batch 16, then searches for the largest fitting batch separately for each case.
-The search checks the memory boundary on both sides. Hardware stays unchanged.
+The search checks the memory boundary on both sides. It also runs the case studies
+below and generates all three figures as PNG and PDF. Hardware stays unchanged.
 Two independent simulator processes run at a time; use `--jobs 1` to run sequentially.
 
 Outputs in `output/project2_required/`:
@@ -67,7 +67,29 @@ of the supplied hardware configuration.
 
 Successful cases are reused only when the configuration and a hash of simulator
 source files match. Use `--force` to recompute everything. Fresh clones have no cache.
-Additional case studies and presentation plots are not yet included in this script.
+Use `--suite required` or `--suite studies` to run only one group; the default `all`
+reproduces both. Plots for the selected suite are rebuilt from its CSV files.
+
+### Case studies and figure mapping
+
+All case studies use batch 4, output 128, and the same A100 configuration so both
+attention designs fit and the timing comparisons do not rely on an over-capacity
+baseline. Only the named variable changes in each sweep.
+
+1. Prompt length: 512, 1024, 4096, 8192, and 16384; compare dense versus sliding
+   with window 1024. The 512-token prompt plus output fits entirely within the window.
+2. Window size: 256, 1024, 4096, and 16384 at prompt 8192; compare with the same
+   dense baseline. Window 16384 exceeds the entire context and should match dense.
+
+`case_studies.csv` contains all 13 distinct case-study runs. `plots/prompt_length`
+and `plots/window_size` (PNG/PDF) show prefill time, decode time per token per request,
+and peak memory. `plots/required_comparison` uses `required_results.csv` and
+`maximum_batches.csv` for the mandated batch-16 results and capacity boundary.
+
+These are hardware cost predictions. The simulator does not load model weights or
+measure accuracy: smaller windows cannot be claimed to preserve model quality.
+Weights, FFNs, projections, and the five global layers do not disappear when local
+windows shrink. These unchanged costs limit total speedup and memory savings.
 
 ## Verified required results
 
@@ -90,3 +112,32 @@ from 14 to 17 (21.4%). Prefill determines the peak in these cases, explaining wh
 doubling the output length does not change peak memory or maximum batch.
 Batch 17 has only 0.1745 GiB modeled headroom: this is a simulator capacity limit,
 not a guaranteed safe deployment size including unmodeled runtime overheads.
+
+
+## Case-study findings
+
+The sweeps use batch 4 and output 128. Every run fits the modeled A100.
+
+- At prompt 512 and window 1024, prefill, decode, and peak memory equal dense exactly:
+  the context never reaches the window limit.
+- At prompt 16384 and window 1024, prefill falls from 3.8659 to 2.4419 seconds
+  (1.58x speedup), decode from 13.4260 to 9.9222 ms/token (1.35x), and peak memory
+  from 47.7347 to 40.9378 GiB (14.2% reduction).
+- At prompt 8192, reducing the window from 1024 to 256 only changes decode from
+  9.6013 to 9.4269 ms/token and peak memory from 24.3089 to 23.9691 GiB. Savings
+  diminish because FFNs, projections, weights, global attention, and vocabulary
+  output buffers remain. This does not demonstrate that the narrower window has
+  acceptable model accuracy.
+- At prompt 8192 and window 16384, all three metrics equal dense exactly. This is
+  both a sanity check and a regime where sliding-window attention provides no gain.
+
+For sequence length S, the retained cache is proportional to
+`29 * min(S, w) + 5 * S`, compared with `34 * S` for dense. Total memory savings are
+smaller than KV savings because weights and temporary activations are unchanged.
+For long prompts, local prefill attention work grows roughly as `S*w` while global
+attention grows roughly as `S*S`; the five global layers still contribute quadratic
+work. These statements refer to attention costs, not the entire model.
+
+Checked-in CSV and PNG/PDF snapshots live in `results/project2/`; reproduction writes
+new outputs to `output/project2_required/`. Raw logs, local absolute paths, and the
+Python environment are not included in the checked-in snapshots.

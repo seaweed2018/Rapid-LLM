@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Reproduce Project 2 required evaluations and maximum fitting batches."""
+"""Reproduce Project 2 evaluations, capacity searches, case studies, and plots."""
 import argparse
 import concurrent.futures
 import csv
@@ -46,15 +46,19 @@ def worker(config_path, directory):
     (directory/'metrics.json').write_text(json.dumps(row, indent=2)+'\n')
 
 
-def run_case(variant, output_tokens, batch, args, source_hash):
+def run_case(variant, output_tokens, batch, args, source_hash, prompt=8192, window=1024):
     import yaml
     name = f'{variant}_out{output_tokens}_batch{batch}'
+    if prompt != 8192 or window != 1024:
+        name += f'_prompt{prompt}_window{window}'
     directory = args.output/name
     directory.mkdir(parents=True, exist_ok=True)
     data = yaml.safe_load(MODEL.read_text())
-    data['model_param'].update(global_batch_size=batch, seq_len=8192+output_tokens, decode_len=output_tokens)
+    data['model_param'].update(global_batch_size=batch, seq_len=prompt+output_tokens, decode_len=output_tokens)
     if variant == 'dense':
         data['model_param']['attention'].pop('window')
+    else:
+        data['model_param']['attention']['window']['window_size'] = window
     config_text = yaml.safe_dump(data, sort_keys=False)
     config_path = directory/'model.yaml'
     result_path = directory/'result.json'
@@ -70,7 +74,7 @@ def run_case(variant, output_tokens, batch, args, source_hash):
         subprocess.run([sys.executable, str(Path(__file__).resolve()), '--worker', str(config_path), str(directory)],
                        cwd=ROOT, stdout=log, stderr=subprocess.STDOUT, check=True)
     row = json.loads((directory/'metrics.json').read_text())
-    row.update(variant=variant, output_tokens=output_tokens, batch=batch, prompt_tokens=8192,
+    row.update(variant=variant, output_tokens=output_tokens, batch=batch, prompt_tokens=prompt, window_tokens=window if variant == "sliding" else 0,
                source_sha256=source_hash, config_sha256=config_hash)
     result_path.write_text(json.dumps(row, indent=2)+'\n')
     print(f"Finished {name}: peak {row['peak_memory_gib']:.3f} GiB; fits={row['fits']}", flush=True)
@@ -121,19 +125,31 @@ def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--output', type=Path, default=ROOT/'output/project2_required')
     parser.add_argument('--jobs', type=int, choices=(1,2), default=2)
+    parser.add_argument('--suite', choices=('all','required','studies'), default='all')
     parser.add_argument('--force', action='store_true', help='Recompute instead of reusing matching cached results')
     args=parser.parse_args()
     args.output=args.output.resolve()
     args.output.mkdir(parents=True,exist_ok=True)
     source_hash=fingerprint()
     (args.output/'environment.txt').write_text(sys.version+'\n'+subprocess.check_output([sys.executable,'-m','pip','freeze'], text=True))
-    tasks=[(v,o) for o in (128,256) for v in ('dense','sliding')]
-    with concurrent.futures.ThreadPoolExecutor(max_workers=args.jobs) as pool:
-        futures=[pool.submit(required_and_capacity,v,o,args,source_hash) for v,o in tasks]
-        results=[f.result() for f in futures]
-    write_csv(args.output/'required_results.csv',[r[0] for r in results])
-    write_csv(args.output/'maximum_batches.csv',[r[1] for r in results])
-    write_csv(args.output/'all_runs.csv',[row for r in results for row in r[2]])
+    if args.suite in ('all', 'required'):
+        tasks=[(v,o) for o in (128,256) for v in ('dense','sliding')]
+        with concurrent.futures.ThreadPoolExecutor(max_workers=args.jobs) as pool:
+            futures=[pool.submit(required_and_capacity,v,o,args,source_hash) for v,o in tasks]
+            results=[f.result() for f in futures]
+        write_csv(args.output/'required_results.csv',[r[0] for r in results])
+        write_csv(args.output/'maximum_batches.csv',[r[1] for r in results])
+        write_csv(args.output/'all_runs.csv',[row for r in results for row in r[2]])
+    if args.suite in ('all', 'studies'):
+        # Batch 4 keeps the prompt-length comparisons within memory capacity.
+        specs=[(v,p,1024) for p in (512,1024,4096,8192,16384) for v in ('dense','sliding')]
+        specs += [('sliding',8192,w) for w in (256,4096,16384)]
+        with concurrent.futures.ThreadPoolExecutor(max_workers=args.jobs) as pool:
+            futures=[pool.submit(run_case,v,128,4,args,source_hash,p,w) for v,p,w in specs]
+            studies=[f.result() for f in futures]
+        write_csv(args.output/'case_studies.csv',studies)
+    from project2_plots import make_plots
+    make_plots(args.output, args.suite)
     print(f'Results saved to {args.output}',flush=True)
 
 

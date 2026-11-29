@@ -114,7 +114,7 @@ weights, KV cache and activations, then `simulate_peak`, which replays the layer
 
 This fork implements sliding-window attention for the course Gemma project.
 After the Python 3.12 setup above, run `python reproduce.py` from the repository root.
-This regenerates both required dense/sliding comparisons and maximum fitting batch
-searches. Results, exact model configurations, logs, and memory breakdowns are saved
+This regenerates both required dense/sliding comparisons, maximum fitting batch
+searches, prompt/window case studies, and PNG/PDF figures. Results, exact model configurations, logs, and memory breakdowns are saved
 to `output/project2_required/`. See [PROJECT2.md](PROJECT2.md) for metric definitions,
 output-file mapping, verified results, assumptions, and remaining project work.
