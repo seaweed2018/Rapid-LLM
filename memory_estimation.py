@@ -1,3 +1,4 @@
+from sliding_window import window_config, layer_kinds
 # Copyright 2026 NanoCad lab, UCLA
 # https://nanocad.ee.ucla.edu/
 #
@@ -654,6 +655,12 @@ class MemoryEstimator:
                     * 2.0
                 )
 
+        window = window_config(tc)
+        kv_by_layer = None
+        if window is not None and kv_cache_tokens and mode != "training":
+            kv_by_layer = [kv_cache_bytes_per_layer * (min(kv_cache_tokens, window.window_size) / kv_cache_tokens if kind == "local" else 1)
+                           for kind in layer_kinds(window, tc.num_layers)]
+
         param_gather_bytes = 0.0
         if mode == "training" and zero3_ephemeral_peak_bytes and dp > 1 and zero_stage >= 3:
             param_gather_bytes = float(zero3_ephemeral_peak_bytes)
@@ -691,6 +698,7 @@ class MemoryEstimator:
             "transient_bytes_by_kind_moe": transient_bytes_by_kind_moe,
             "extra_static_bytes_per_device": extra_static_bytes_per_device,
             "kv_cache_bytes_per_layer": kv_cache_bytes_per_layer,
+            "kv_cache_bytes_by_layer": kv_by_layer,
             "zero3_ephemeral_peak_bytes": zero3_ephemeral_peak_bytes,
             "param_gather_bytes": param_gather_bytes,
         }

@@ -108,3 +108,13 @@ on) go in a `project_param:` block in the model YAML; see H1 in [COURSE_README.m
 Peak memory: `calc_time` calls `MemoryEstimator.build_memory_data` (memory_estimation.py) for
 weights, KV cache and activations, then `simulate_peak`, which replays the layer graph
 (simulate_train_graph.py). Going over the GPU's memory prints a warning; it does not stop the run.
+
+
+## Project 2 reproduction
+
+This fork implements sliding-window attention for the course Gemma project.
+After the Python 3.12 setup above, run `python reproduce.py` from the repository root.
+This regenerates both required dense/sliding comparisons and maximum fitting batch
+searches. Results, exact model configurations, logs, and memory breakdowns are saved
+to `output/project2_required/`. See [PROJECT2.md](PROJECT2.md) for metric definitions,
+output-file mapping, verified results, assumptions, and remaining project work.

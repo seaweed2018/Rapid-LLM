@@ -1,3 +1,4 @@
+from sliding_window import causal_tiles
 # Copyright 2026 NanoCad lab, UCLA
 # https://nanocad.ee.ucla.edu/
 #
@@ -1176,15 +1177,7 @@ class TimeCalculationLLM(TimeCalculation):
         # We still count full work for diagonal tiles; we do not model any fine-grained masking within a tile.
         causal = str(getattr(self, "mode", "")).upper() == "LLM"
         if causal:
-            active_tiles = 0
-            for r in range(Tr):
-                max_q = (r + 1) * Br - 1
-                max_c = max_q // Bc
-                if max_c < 0:
-                    continue
-                if max_c >= Tc:
-                    max_c = Tc - 1
-                active_tiles += max_c + 1
+            active_tiles = causal_tiles(shard_seq, Br, Bc, getattr(self, "_active_prefill_window", None))
         else:
             active_tiles = Tc * Tr
 

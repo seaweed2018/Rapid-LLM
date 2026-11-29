@@ -1,3 +1,4 @@
+from sliding_window import window_config, layer_kinds
 # Copyright 2026 NanoCad lab, UCLA
 # https://nanocad.ee.ucla.edu/
 #
@@ -636,6 +637,15 @@ class TimeCalculationLLMInference(TimeCalculationLLM):
                 query_tokens=query_tokens,
             )
 
+        window = window_config(self)
+        kinds = layer_kinds(window, self.num_layers)
+        extra_blocks = {}
+        if "local" in kinds:
+            extra_blocks["local"] = self._build_decode_transformer_results(
+                batch_size=batch_size, total_seq_len=min(total_seq_len, window.window_size),
+                use_moe_layer=False, query_tokens=query_tokens,
+            )
+
         output_act_bytes = decode_gemm_shapes_dense["qkv_proj"][0] * decode_gemm_shapes_dense["qkv_proj"][1] * self.precision_bytes
         energy = self.calc_energy(transformer_timings, output_act_bytes)
 
@@ -667,8 +677,8 @@ class TimeCalculationLLMInference(TimeCalculationLLM):
             include_pipeline_backward=False,
             include_transformer_backward=False,
             gemm_shapes=decode_gemm_shapes_moe if self.use_moe else decode_gemm_shapes_dense,
-            block_timings_by_kind=None,  # helper H4: extra layer kinds (Project 2)
-            layer_block_kinds=(),
+            block_timings_by_kind=extra_blocks,
+            layer_block_kinds=kinds,
         ), energy
     
     def calc_energy(self, transformer_timings: Dict[str, OperationTiming], cross_layer_comm) -> float:
@@ -683,6 +693,9 @@ class TimeCalculationLLMInference(TimeCalculationLLM):
             )
             print(warning)
             self._moe_energy_warning_emitted = True
+        if "local" in layer_kinds(window_config(self), self.num_layers) and not getattr(self, "_window_energy_warning", False):
+            print("[WARN] Sliding-window energy is not modeled per layer; do not use the inherited energy estimates for comparison.")
+            self._window_energy_warning = True
         # NOTE: MoE energy estimation is incomplete; router/dispatch/combine are not modeled.
         total_flops = 0.0
         total_hbm_bytes = 0.0
@@ -783,6 +796,19 @@ class TimeCalculationLLMInference(TimeCalculationLLM):
                     use_moe_override=True,
                 )
 
+            window = window_config(self)
+            kinds = layer_kinds(window, self.num_layers)
+            extra_blocks = {}
+            if "local" in kinds:
+                self._active_prefill_window = window.window_size
+                try:
+                    extra_blocks["local"] = self.compute_all_gemm_and_node_times(
+                        batch_size, vocab_size, hidden_dim, prefill_len, num_heads,
+                        kv_heads, intermediate_size, num_SMs, use_moe_override=False,
+                    )
+                finally:
+                    self._active_prefill_window = None
+
             output_act_bytes = batch_size * prefill_len * hidden_dim * self.precision_bytes
             total_energy = self.calc_energy(transformer_timings, output_act_bytes)
 
@@ -828,8 +854,8 @@ class TimeCalculationLLMInference(TimeCalculationLLM):
                 vocab_size=vocab_size,
                 include_pipeline_backward=False,
                 include_transformer_backward=False,
-                block_timings_by_kind=None,  # helper H4: extra layer kinds (Project 2)
-                layer_block_kinds=(),
+                block_timings_by_kind=extra_blocks,
+                layer_block_kinds=kinds,
             )
 
             self.pipeline_graph = pipeline_graph
@@ -1083,9 +1109,16 @@ class TimeCalculationLLMInference(TimeCalculationLLM):
 
         prefill_store_bytes = token_bytes * prefill_len * num_layers
         decode_store_bytes = token_bytes * decode_len * num_layers
-        decode_fetch_bytes = token_bytes * num_layers * (
-            decode_len * (prefill_len + self.seq_len) // 2
-        )
+        window = window_config(self)
+        kinds = layer_kinds(window, num_layers)
+        if "local" in kinds:
+            global_sum = decode_len * (2 * prefill_len + decode_len + 1) // 2
+            growing = max(0, min(decode_len, window.window_size - prefill_len))
+            local_sum = growing * (2 * prefill_len + growing + 1) // 2 + (decode_len - growing) * window.window_size
+            decode_fetch_bytes = token_bytes * (kinds.count("dense") * global_sum + kinds.count("local") * local_sum)
+        else:
+            decode_fetch_bytes = token_bytes * num_layers * (decode_len * (prefill_len + self.seq_len) // 2)
+
 
         def _to_gib(byte_val: int) -> str:
             gib_val = byte_val / (1024 ** 3)

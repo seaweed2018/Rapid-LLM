@@ -184,7 +184,14 @@ class DecodeGraph(Graph):
         if last_step not in sample_points:
             sample_points.append(last_step)
 
-        return sorted(sample_points)
+        window = getattr(getattr(getattr(self.model_config, "model_config", None), "attention", None), "window", None)
+        if window is not None:
+            # Capture the change of slope when local context saturates.
+            boundary = window.window_size - self.config.seq_len - 1
+            for step in (boundary - 1, boundary, boundary + 1):
+                if 0 <= step < self.config.decode_len:
+                    sample_points.append(step)
+        return sorted(set(sample_points))
 
     def _execute_decode_step(
         self,
