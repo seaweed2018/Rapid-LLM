@@ -29,6 +29,7 @@ from dataclasses import dataclass
 from simulate_train_graph import Graph
 import llm_util
 from train_timing import LLMExecutionDispatcher
+from sliding_window import layer_kinds
 
 @dataclass
 class InferenceConfig:
@@ -185,7 +186,9 @@ class DecodeGraph(Graph):
             sample_points.append(last_step)
 
         window = getattr(getattr(getattr(self.model_config, "model_config", None), "attention", None), "window", None)
-        if window is not None:
+        if (window is not None
+                and "local" in layer_kinds(window, self.config.num_layers)
+                and self.config.seq_len + 1 < window.window_size < self.config.seq_len + self.config.decode_len):
             # Capture the change of slope when local context saturates.
             boundary = window.window_size - self.config.seq_len - 1
             for step in (boundary - 1, boundary, boundary + 1):

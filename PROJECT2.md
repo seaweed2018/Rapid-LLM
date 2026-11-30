@@ -5,18 +5,24 @@ Core implementation and required evaluations are complete. Use Python 3.12 and t
 The model's existing `attention.window` block selects the window and layer pattern.
 Window size includes the current token. Every sixth layer is global, giving 29 local
 and 5 global layers for the supplied 34-layer Gemma configuration. A missing window
-block preserves dense behavior.
+block preserves the original attention behavior.
 
 - Decode prices local attention at `min(context, window)`; projections and FFNs keep
-  their original dimensions. H4 applies the appropriate timing to each layer.
+  their original dimensions. H4 applies the appropriate timing to each layer only
+  when local layers are present.
 - Prefill counts FlashAttention tiles intersecting the causal sliding band. Boundary
   tiles are charged in full, consistent with the original dense tiled model. All
   prompt tokens still pass through projections and FFNs.
 - H3 provides per-layer KV-cache capacity, capped only for local layers.
-- Decode sampling adds the window-saturation boundary when it falls within generation.
+  KV-cache fetch accounting follows the original dense trapezoidal convention,
+  with the context length capped at the window size for local layers.
+- Decode sampling adds the window-saturation boundary when local attention is active
+  and the boundary falls strictly inside the decode interval.
 
 The implementation targets single-GPU dense inference with FlashAttention prefill.
-Training, MoE, MLA and sharded local attention are not supported. Energy estimates
+Sliding-window attention for training, MoE, MLA and sharded local attention is not
+supported. When sliding-window attention is disabled, the original Dense/MoE timing
+selection is preserved. Energy estimates
 remain inherited dense-template estimates and are explicitly flagged; they are not
 project evaluation metrics. Prefill KV store traffic still counts all generated K/V
 writes, including entries later evicted; it is distinct from retained cache capacity.
@@ -30,9 +36,13 @@ The original simulator models vocabulary outputs for all prompt tokens in prefil
 this can dominate peak memory. Report that assumption and capacity failures rather
 than changing hardware or silently optimizing the baseline.
 
-Validation: `python -m pytest -q`. Added checks enumerate a causal mask independently
-of the tile-count implementation, verify the Gemma pattern and saturation samples,
-and check real per-layer memory estimates against analytical byte counts.
+Validation: `python -m pytest -q` (66 passed, 2 skipped). Added checks enumerate a causal
+mask independently of the tile-count implementation, verify the Gemma pattern and
+saturation samples, check real per-layer memory estimates against analytical byte
+counts, and verify MoE timing compatibility, decode sampling boundary conditions,
+neutral window configurations and KV-cache fetch accounting. All 25 simulator runs
+were reproduced with identical performance metrics. Neutral window configurations
+also produce consistent KV-cache fetch statistics with the dense baseline.
 
 Remaining submission work: final presentation assembly and uploading the latest commits to the fork.
 
@@ -138,7 +148,7 @@ For long prompts, local prefill attention work grows roughly as `S*w` while glob
 attention grows roughly as `S*S`; the five global layers still contribute quadratic
 work. These statements refer to attention costs, not the entire model.
 
-Checked-in CSV and PNG/PDF snapshots live in `results/project2/`; reproduction writes
+Checked-in CSV and PNG/PDF snapshots live in `results/project2_v2/`; reproduction writes
 new outputs to `output/project2_required/`. Raw logs, local absolute paths, and the
 Python environment are not included in the checked-in snapshots.
 

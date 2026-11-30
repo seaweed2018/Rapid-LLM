@@ -678,7 +678,7 @@ class TimeCalculationLLMInference(TimeCalculationLLM):
             include_transformer_backward=False,
             gemm_shapes=decode_gemm_shapes_moe if self.use_moe else decode_gemm_shapes_dense,
             block_timings_by_kind=extra_blocks,
-            layer_block_kinds=kinds,
+            layer_block_kinds=kinds if "local" in kinds else (),
         ), energy
     
     def calc_energy(self, transformer_timings: Dict[str, OperationTiming], cross_layer_comm) -> float:
@@ -855,7 +855,7 @@ class TimeCalculationLLMInference(TimeCalculationLLM):
                 include_pipeline_backward=False,
                 include_transformer_backward=False,
                 block_timings_by_kind=extra_blocks,
-                layer_block_kinds=kinds,
+                layer_block_kinds=kinds if "local" in kinds else (),
             )
 
             self.pipeline_graph = pipeline_graph
@@ -1112,9 +1112,9 @@ class TimeCalculationLLMInference(TimeCalculationLLM):
         window = window_config(self)
         kinds = layer_kinds(window, num_layers)
         if "local" in kinds:
-            global_sum = decode_len * (2 * prefill_len + decode_len + 1) // 2
+            global_sum = decode_len * (2 * prefill_len + decode_len) // 2
             growing = max(0, min(decode_len, window.window_size - prefill_len))
-            local_sum = growing * (2 * prefill_len + growing + 1) // 2 + (decode_len - growing) * window.window_size
+            local_sum = growing * (2 * prefill_len + growing) // 2 + (decode_len - growing) * window.window_size
             decode_fetch_bytes = token_bytes * (kinds.count("dense") * global_sum + kinds.count("local") * local_sum)
         else:
             decode_fetch_bytes = token_bytes * num_layers * (decode_len * (prefill_len + self.seq_len) // 2)

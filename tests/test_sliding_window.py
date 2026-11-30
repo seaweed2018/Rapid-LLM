@@ -27,12 +27,28 @@ def test_gemma_layer_pattern_and_last_layer_override():
 
 def test_decode_sampling_captures_window_saturation():
     graph = object.__new__(DecodeGraph)
-    graph.config = SimpleNamespace(seq_len=1000, decode_len=128, sample_every=128)
+    graph.config = SimpleNamespace(seq_len=1000, decode_len=128, sample_every=128, num_layers=34)
     graph.model_config = SimpleNamespace(model_config=SimpleNamespace(attention=SimpleNamespace(
-        window=SimpleNamespace(window_size=1024))))
+        window=SimpleNamespace(window_size=1024, local_global_interval=6, last_layer_global=False))))
     points = graph._generate_sample_points()
     assert {0,22,23,24,127}.issubset(points)
     assert len(points) == len(set(points))
+
+
+@pytest.mark.parametrize('window_size, interval, layers, last_global', [
+    (1024, 1, 34, False),
+    (1128, 6, 34, False),
+    (2048, 6, 34, False),
+    (1001, 6, 34, False),
+    (1024, 6, 1, True),
+])
+def test_decode_sampling_neutral_or_already_saturated(window_size, interval, layers, last_global):
+    graph = object.__new__(DecodeGraph)
+    graph.config = SimpleNamespace(seq_len=1000, decode_len=128, sample_every=128, num_layers=layers)
+    graph.model_config = SimpleNamespace(model_config=SimpleNamespace(attention=SimpleNamespace(
+        window=SimpleNamespace(window_size=window_size, local_global_interval=interval,
+                               last_layer_global=last_global))))
+    assert graph._generate_sample_points() == [0, 127]
 
 
 def test_actual_memory_estimator_caps_only_local_layers(tmp_path):
@@ -73,12 +89,14 @@ def test_end_to_end_wide_window_equals_dense_and_narrow_window_saves(tmp_path):
     m['attention'].update(num_heads=4, kv_heads=2, head_dim=16, attention_tile_size=16)
     m['moe'].update(moe_intermediate_size=128, first_k_dense_replace=6)
     results={}
-    for name, window in [('dense',None),('wide',1024),('narrow',32)]:
+    for name, window in [('dense',None),('wide',1024),('narrow',32),('boundary',136),('exact',144),('all_global',32)]:
         data=copy.deepcopy(base)
         if window is None:
             data['model_param']['attention'].pop('window')
         else:
             data['model_param']['attention']['window']['window_size']=window
+            if name == 'all_global':
+                data['model_param']['attention']['window']['local_global_interval']=1
         p=tmp_path/f'{name}.yaml';p.write_text(yaml.safe_dump(data))
         hw=parse_config(str(root/'configs/hardware-config/course_project/a100_80GB_1gpu.yaml'),'hardware')
         model=parse_config(str(p),'LLM');validate_configs(hw,model)
@@ -91,3 +109,13 @@ def test_end_to_end_wide_window_equals_dense_and_narrow_window_saves(tmp_path):
     assert results['narrow'][0]['prefill_time'] < results['dense'][0]['prefill_time']
     assert results['wide'][1] == pytest.approx(results['dense'][1])
     assert results['narrow'][1] < results['dense'][1]
+    # Fetch accounting uses the original dense trapezoid convention.
+    field = 'kv_cache_decode_fetch_bytes'
+    for name in ('wide', 'exact', 'all_global'):
+        assert results[name][0][field] == results['dense'][0][field]
+    per_token = 2 * 2 * 16 * 2 * tc.precision.kv_cache
+    global_sum = 16 * (128 + 144) // 2
+    assert results['dense'][0][field] == per_token * 6 * global_sum
+    assert results['narrow'][0][field] == per_token * (global_sum + 5 * 16 * 32)
+    local_sum = 8 * (128 + 136) // 2 + 8 * 136
+    assert results['boundary'][0][field] == per_token * (global_sum + 5 * local_sum)
