@@ -19,3 +19,10 @@ are available; see `../../PROJECT2.md` for assumptions and interpretation.
   generated through RAPID-LLM's memory estimator. Paper and model both give an
   8x retained-KV reduction at 32K context / 4K window. This is not GPU latency
   validation. See `../../PROJECT2.md` for the source, scope and reproduction command.
+
+- `logits_comparison.csv` and `.png/.pdf`: controlled batch-16 comparison of
+  inherited full-prompt and optional last-token-only prefill logits.
+- `logits_maximum_batches.csv`: verified last-token-only capacity boundaries.
+- `logits_all_runs.csv`: runs used for that comparison and capacity search.
+  Reproduce with `python reproduce.py --suite logits` (also included in the default
+  one-shot script). See PROJECT2.md for assumptions and the default-policy limits.

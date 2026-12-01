@@ -125,7 +125,7 @@ def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--output', type=Path, default=ROOT/'output/project2_required')
     parser.add_argument('--jobs', type=int, choices=(1,2), default=2)
-    parser.add_argument('--suite', choices=('all','required','studies'), default='all')
+    parser.add_argument('--suite', choices=('all','required','studies','logits'), default='all')
     parser.add_argument('--force', action='store_true', help='Recompute instead of reusing matching cached results')
     args=parser.parse_args()
     args.output=args.output.resolve()
@@ -151,6 +151,9 @@ def main():
     if args.suite == 'all':
         from project2_validation import run_validation
         run_validation(args.output/'validation')
+    if args.suite in ('all', 'logits'):
+        from project2_logits_study import run_study
+        run_study(args.output/'logits', force=args.force)
     from project2_plots import make_plots
     make_plots(args.output, args.suite)
     print(f'Results saved to {args.output}',flush=True)

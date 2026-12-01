@@ -630,7 +630,10 @@ def multihead_decoder_gemm(self, batch_size, seq_len, d_model, num_heads, kv_hea
     else:
         gemms["ffn1"] = (batch_size, seq_len, d_model, projected_dim)
         gemms["ffn2"] = (batch_size, seq_len, intermediate_size, d_model) 
-    gemms["linear"] = (batch_size, seq_len, d_model, vocab_size)
+    # Serving ablation: select one final hidden state per sequence before the head.
+    # All attention, projections and FFNs still process the full prompt.
+    logits_tokens = 1 if getattr(self, "prefill_logits_last", False) else seq_len
+    gemms["linear"] = (batch_size, logits_tokens, d_model, vocab_size)
     gemms["router"] = (
         batch_size,
         seq_len,

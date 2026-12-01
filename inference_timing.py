@@ -56,6 +56,9 @@ class TimeCalculationLLMInference(TimeCalculationLLM):
     def __init__(self, hw_config, model_config, mode, output_dir: Optional[str] = None):
         super().__init__(hw_config, model_config, mode, output_dir)
         self._raw_model_config = model_config
+        self.prefill_logits_last = getattr(model_config.inference_config, "prefill_logits", "all") == "last"
+        if self.prefill_logits_last and (self.use_moe or self.tp != 1 or self.cp != 1 or self.pp != 1 or self._is_vit_model()):
+            raise ValueError("last-token prefill logits currently support single-GPU dense LLM inference only")
 
     def _build_decode_transformer_results(
         self,

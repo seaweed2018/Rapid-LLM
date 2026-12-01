@@ -1926,6 +1926,7 @@ class LLMConfig:
 @dataclass
 class LLMInferenceConfig:
     sample_every: int = -1
+    prefill_logits: str = "all"
 
     @classmethod
     def from_dict(cls, inference_dict: Optional[Dict[str, object]]) -> "LLMInferenceConfig":
@@ -1939,7 +1940,10 @@ class LLMInferenceConfig:
             raise ValueError(
                 f"inference_param.sample_every must be an integer (got {raw!r})"
             ) from exc
-        return cls(sample_every=sample_every)
+        logits = inference_dict.get("prefill_logits", "all")
+        if logits not in ("all", "last"):
+            raise ValueError("inference_param.prefill_logits must be all or last")
+        return cls(sample_every=sample_every, prefill_logits=logits)
 def _coerce_int(value: object, context: str, *, min_value: Optional[int] = 1) -> int:
     try:
         parsed = int(value)

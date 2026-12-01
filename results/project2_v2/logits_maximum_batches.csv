@@ -1,0 +1,3 @@
+variant,prefill_logits,maximum_batch,fitting_peak_gib,next_batch,next_batch_peak_gib
+dense,last,51,79.34405517578125,52,80.75811767578125
+sliding,last,117,79.89483642578125,118,80.51593017578125

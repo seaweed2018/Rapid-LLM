@@ -220,3 +220,56 @@ existing documented environment, not a new clone.
 - The current tests passed: 66 passed, 2 skipped (run after validation integration).
 
 No changes to the existing presentation's performance or memory values are needed.
+
+## Optional serving-head assumption study
+
+`inference_param.prefill_logits: last` selects only the final hidden state of each
+sequence for the prefill vocabulary projection and softmax. The default is `all`,
+which preserves the original full-prompt output-head calculation. This setting
+changes both output-head GEMM/softmax time and output-buffer size through the shared
+GEMM shape. It does not truncate prompt attention, projections or FFNs, and it does
+not change decode timing. It is supported for single-GPU dense LLM inference only.
+
+The assumption is appropriate when only next-token generation is requested, rather
+than logits/log-probabilities for every prompt position. It models selection before
+the output head, with no extra gather/copy cost. Other memory lifetimes, full-prompt
+transformer activations, hardware costs and allocator assumptions remain inherited.
+It is an analytical sensitivity study, not a claim to reproduce an optimized
+serving engine. All required evaluations keep the original `all` setting.
+
+Run `python project2_logits_study.py` to compare both policies at prompt 8192,
+output 128, batch 16, on the same A100. It also searches the last-token-only maximum
+batch using actual simulation and checks both the fitting batch and its failing
+neighbor. The dense and hybrid variants use identical head policies. Results and
+per-run configurations/logs are written to `output/project2_required/logits/`.
+
+### Serving-head study results
+
+| Head policy | Dense prefill (s) | Sliding prefill (s) | Dense peak (GiB) | Sliding peak (GiB) | Dense max batch | Sliding max batch |
+|---|---:|---:|---:|---:|---:|---:|
+| Default full-prompt logits | 5.8061 | 4.5776 | 88.2425 | 75.5550 | 14 | 17 |
+| Last-token-only logits | 5.0670 | 3.8384 | 29.8519 | 17.1644 | 51 | 117 |
+
+Times and peaks above are for batch 16; maximum batches come from separate capacity
+searches. Both policies use prompt 8192, output 128, and the unchanged A100. The
+last-token-only boundary is verified at dense batches 51/52 (79.3441/80.7581 GiB)
+and sliding batches 117/118 (79.8948/80.5159 GiB). Default batch limits are the
+previously reproduced required-evaluation limits. Both default batch-16 rows were
+rerun and matched saved values within 1e-12. Decode time is exactly unchanged
+between head policies for each attention variant. All 68 tests pass; 2 skip.
+
+The original 14-to-17 result is conditional on the full-prompt logits assumption.
+With last-token logits, the modeled maximum rises from 51 to 117 (2.29x), but these
+remain analytical capacity boundaries with little runtime headroom. They are not
+KV-only capacity estimates: transformer activations and other inherited buffers
+still limit capacity. This is why the rough 60/250 estimates are not reproduced.
+
+The default `python reproduce.py` also regenerates this study. Use
+`python reproduce.py --suite logits` to run only this comparison, or add `--force`
+to recompute completed runs. Matching per-run model/configuration fingerprints
+allow the standalone study to resume; a fresh clone has no run cache. The saved
+`results/project2_v2/logits_comparison.csv`, `logits_maximum_batches.csv`,
+`logits_all_runs.csv`, and `logits_comparison.png/.pdf` map to this comparison.
+A linear-interpolation proposal accelerates the bracketed capacity search, but
+both final neighboring batches are always simulated; no extrapolated limit is
+reported as a result.
