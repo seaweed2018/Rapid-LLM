@@ -14,3 +14,8 @@ These are analytical RAPID-LLM predictions, not measured GPU results. Reproduce 
 All case-study configurations fit the modeled memory. Required dense batch-16 runs
 exceed capacity, so their timing is hypothetical. No model accuracy measurements
 are available; see `../../PROJECT2.md` for assumptions and interpretation.
+
+- `published_validation.csv`: Mistral 7B published cache-capacity comparison;
+  generated through RAPID-LLM's memory estimator. Paper and model both give an
+  8x retained-KV reduction at 32K context / 4K window. This is not GPU latency
+  validation. See `../../PROJECT2.md` for the source, scope and reproduction command.

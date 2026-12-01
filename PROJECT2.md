@@ -171,3 +171,52 @@ model results were compared independently of those provenance fields. PDF files
 were generated successfully; PDF byte identity is not expected because metadata
 can include creation timestamps. This verification used a fresh local clone of the
 committed project, not a remote download of unpublished changes.
+
+## Published cache-capacity comparison
+
+`python reproduce.py` now also runs `project2_validation.py` and writes
+`output/project2_required/validation/published_validation.csv`, alongside the two
+model configurations used. To reproduce only this comparison, run
+`python project2_validation.py`. The saved table is in
+`results/project2_v2/published_validation.csv`.
+
+Source: Jiang et al., **Mistral 7B**, section 2, Table 1 and Rolling Buffer Cache,
+https://arxiv.org/html/2310.06825v1#S2 (2023).
+The paper reports an 8x cache-memory reduction at 32K context with a 4096-token
+rolling window. We interpret 32K as 32768 tokens. For this separate validation
+fixture, use Mistral's 32 all-local layers, 8 KV heads and head width 128, rather
+than Gemma's hybrid layer pattern. Batch 1 and two-byte KV elements normalize the
+absolute byte counts; the reduction ratio does not depend on these two choices.
+The unmodified A100 configuration is used, but retained cache capacity is not
+hardware dependent.
+
+The actual RAPID-LLM MemoryEstimator returns 4.00 GiB dense KV storage and 0.50 GiB
+windowed KV storage: **8.00x reduction**, matching the published ratio (0% relative
+difference). The absolute GiB values are model-derived, not reported measurements
+from the paper. This comparison validates the cache-capacity component against a
+published analytical result. It does **not** validate measured GPU latency, total
+peak memory, allocator overhead, or accuracy. The paper's separate kernel-speed
+claim is not treated as an end-to-end timing target. Required Gemma experiments
+and existing performance results remain unchanged.
+
+Presentation: add a compact row to the memory-results slide (no extra slide):
+'Mistral cache check, 32K / 4K: paper 8x; RAPID-LLM 8x (4.00 to 0.50 GiB).'
+Say explicitly that this is cache-capacity agreement, not measured timing validation.
+
+### Integrated reproduction verification — 2026-11-30
+
+Ran `python reproduce.py --force` after incorporating commit `bbd22b9` and the
+published cache-capacity comparison. All 25 simulator runs completed, followed by
+the integrated Mistral capacity comparison and plot generation. This run used the
+existing documented environment, not a new clone.
+
+- All 4 required-result rows, 4 capacity-boundary rows, 13 case-study rows and
+  2 published-validation rows matched the saved `results/project2_v2/` values.
+  Numeric comparison used relative/absolute tolerance 1e-12; source/configuration
+  fingerprints were excluded from value comparisons.
+- All three regenerated PNG plots were pixel-identical to the saved v2 plots;
+  all three PDF plots were generated successfully.
+- The published retained-KV comparison produced 8x reduction, matching the paper.
+- The current tests passed: 66 passed, 2 skipped (run after validation integration).
+
+No changes to the existing presentation's performance or memory values are needed.

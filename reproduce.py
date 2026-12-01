@@ -148,6 +148,9 @@ def main():
             futures=[pool.submit(run_case,v,128,4,args,source_hash,p,w) for v,p,w in specs]
             studies=[f.result() for f in futures]
         write_csv(args.output/'case_studies.csv',studies)
+    if args.suite == 'all':
+        from project2_validation import run_validation
+        run_validation(args.output/'validation')
     from project2_plots import make_plots
     make_plots(args.output, args.suite)
     print(f'Results saved to {args.output}',flush=True)
